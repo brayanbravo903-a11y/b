@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cherry Blossom Tree</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #09080c;
+      touch-action: none;
+    }
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <script>
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+
+    // Grano cinematográfico suave offscreen
+    const grainCanvas = document.createElement("canvas");
+    grainCanvas.width = 160;
+    grainCanvas.height = 160;
+    const gctx = grainCanvas.getContext("2d");
+    const gImg = gctx.createImageData(160, 160);
+    let gSeed = 90210;
+    for (let i = 0; i < gImg.data.length; i += 4) {
+      gSeed = (gSeed * 1664525 + 1013904223) >>> 0;
+      const v = (gSeed >>> 24) & 255;
+      gImg.data[i] = v;
+      gImg.data[i + 1] = v;
+      gImg.data[i + 2] = v;
+      gImg.data[i + 3] = 11;
+    }
+    gctx.putImageData(gImg, 0, 0);
+    let grainPattern = null;
+
+    let vw = 360, vh = 640, dpr = 1;
+    function resize() {
+      vw = Math.max(1, window.innerWidth || 360);
+      vh = Math.max(1, window.innerHeight || 640);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(vw * dpr);
+      canvas.height = Math.floor(vh * dpr);
+      grainPattern = ctx.createPattern(grainCanvas, "repeat");
+      buildTree();
+    }
+
+    let seed = 45837;
+    function rand() {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+
+    let branches = [];
+    let roots = [];
+    let barkFurrows = [];
+    let mossPatches = [];
+    let stones = [];
+    let clusters = [];
+    let blossoms = [];
+    let microBuds = [];
+    let bokehDust = [];
+    const bloomStart = performance.now();
+
+    function buildTree() {
+      seed = 45837;
+      branches = [];
+      roots = [];
+      barkFurrows = [];
+      mossPatches = [];
+      stones = [];
+      clusters = [];
+      blossoms = [];
+      microBuds = [];
+      bokehDust = [];
+
+      const scale = Math.min(vw / 480, vh / 780);
+      const baseX = vw * 0.50;
+      const baseY = vh * 0.81;
+
+      // Raíces ancladas en el montículo
+      const rootSpecs = [
+        { dir: -1.0, len: 52, w: 14, arch: -10 },
+        { dir: -0.45, len: 38, w: 10, arch: -6 },
+        { dir: 0.48, len: 42, w: 11, arch: -7 },
+        { dir: 1.0, len: 56, w: 15, arch: -11 }
+      ];
+      for (const r of rootSpecs) {
+        roots.push({
+          x0: baseX + r.dir * 8 * scale,
+          y0: baseY - 4 * scale,
+          cx: baseX + r.dir * r.len * 0.55 * scale,
+          cy: baseY + r.arch * scale,
+          x1: baseX + r.dir * r.len * scale,
+          y1: baseY + 6 * scale,
+          w0: r.w * scale,
+          w1: r.w * 0.25 * scale
+        });
+      }
+
+      // Montículo con piedras y musgo
+      const moundRx = 112 * scale;
+      for (let i = 0; i < 34; i++) {
+        const a = rand() * Math.PI * 2;
+        const dist = Math.pow(rand(), 0.65);
+        stones.push({
+          x: baseX + Math.cos(a) * moundRx * dist,
+          y: baseY + 4 * scale + Math.sin(a) * 24 * scale * dist,
+          rx: (7 + rand() * 16) * scale,
+          ry: (4 + rand() * 9) * scale,
+          rot: (rand() - 0.5) * 0.6,
+          tone: rand(),
+          moss: rand() > 0.58
+        });
+      }
+
+      function sampleQuad(p0, p1, p2, t) {
+        const mt = 1 - t;
+        return {
+          x: mt * mt * p0.x + 2 * mt * t * p1.x + t * t * p2.x,
+          y: mt * mt * p0.y + 2 * mt * t * p1.y + t * t * p2.y
+        };
+      }
+
+      function growBranch(x0, y0, angle, length, wStart, wEnd, depth, maxDepth, order) {
+        const bend = (rand() - 0.5) * 0.36 + (depth === 0 ? -0.14 : 0);
+        const midAngle = angle + bend * 0.55;
+        const endAngle = angle + bend;
+
+        const p0 = { x: x0, y: y0 };
+        const p1 = {
+          x: x0 + Math.cos(midAngle) * length * 0.52,
+          y: y0 + Math.sin(midAngle) * length * 0.52
+        };
+        const p2 = {
+          x: x0 + Math.cos(endAngle) * length,
+          y: y0 + Math.sin(endAngle) * length
+        };
+
+        // Segmentos cónicos para evitar uniones rígidas
+        const segs = depth === 0 ? 12 : 7;
+        for (let s = 0; s < segs; s++) {
+          const t0 = s / segs;
+          const t1 = (s + 1) / segs;
+          const a = sampleQuad(p0, p1, p2, t0);
+          const b = sampleQuad(p0, p1, p2, t1);
+          const wa = wStart + (wEnd - wStart) * t0;
+          const wb = wStart + (wEnd - wStart) * t1;
+          branches.push({
+            x0: a.x, y0: a.y, x1: b.x, y1: b.y,
+            wa, wb, depth, order,
+            tMid: (t0 + t1) * 0.5,
+            sway: (depth + 1) * 1.15
+          });
+        }
+
+        // Surcos y vetas de corteza detalladas
+        if (depth <= 2) {
+          const lines = depth === 0 ? 12 : 5;
+          for (let k = 0; k < lines; k++) {
+            const u = (rand() - 0.5) * 0.72;
+            const nx = -Math.sin(endAngle) * wStart * u;
+            const ny = Math.cos(endAngle) * wStart * u;
+            barkFurrows.push({
+              x0: p0.x + nx * 0.9,
+              y0: p0.y + ny * 0.9,
+              cx: p1.x + nx * 0.75,
+              cy: p1.y + ny * 0.75,
+              x1: p2.x + nx * 0.45,
+              y1: p2.y + ny * 0.45,
+              w: Math.max(0.6, wStart * (0.04 + rand() * 0.06)),
+              dark: rand() > 0.35,
+              alpha: 0.16 + rand() * 0.24,
+              depth
+            });
+          }
+        }
+
+        // Manchas de musgo en la base del tronco
+        if (depth === 0) {
+          for (let m = 0; m < 10; m++) {
+            const tM = 0.05 + rand() * 0.32;
+            const pt = sampleQuad(p0, p1, p2, tM);
+            mossPatches.push({
+              x: pt.x + (rand() - 0.5) * wStart * 0.85,
+              y: pt.y,
+              rx: (3 + rand() * 6) * scale,
+              ry: (6 + rand() * 14) * scale,
+              alpha: 0.14 + rand() * 0.16
+            });
+          }
+        }
+
+        if (depth >= maxDepth) {
+          addCluster(p2.x, p2.y, scale, depth, order);
+          return;
+        }
+
+        // Ramitas finas con brotes
+        if (depth >= 2) {
+          const twigCount = 2;
+          for (let tw = 0; tw < twigCount; tw++) {
+            const tTw = 0.45 + rand() * 0.5;
+            const pt = sampleQuad(p0, p1, p2, tTw);
+            const angTw = endAngle + (tw === 0 ? -0.75 : 0.75) + (rand() - 0.5) * 0.35;
+            const lenTw = length * (0.28 + rand() * 0.18);
+            branches.push({
+              x0: pt.x, y0: pt.y,
+              x1: pt.x + Math.cos(angTw) * lenTw,
+              y1: pt.y + Math.sin(angTw) * lenTw,
+              wa: Math.max(1.2, wEnd * 0.75),
+              wb: 0.5,
+              depth: depth + 1,
+              order,
+              tMid: 0.8,
+              sway: (depth + 2) * 1.4
+            });
+            addCluster(
+              pt.x + Math.cos(angTw) * lenTw,
+              pt.y + Math.sin(angTw) * lenTw,
+              scale * 0.72,
+              depth + 1,
+              order + 0.3
+            );
+          }
+        }
+
+        const kids = depth === 0 ? 3 : (depth < 3 ? 2 + (rand() > 0.45 ? 1 : 0) : 2);
+        for (let i = 0; i < kids; i++) {
+          const tStart = depth === 0 ? (0.62 + i * 0.16) : (0.82 + rand() * 0.18);
+          const origin = sampleQuad(p0, p1, p2, tStart);
+          const spread = (i - (kids - 1) * 0.5) * (0.58 + rand() * 0.25);
+          const nextAng = endAngle + spread + (rand() - 0.5) * 0.2;
+          const nextLen = length * (0.58 + rand() * 0.2);
+          const nextW0 = Math.max(2.2, wEnd * 0.92);
+          const nextW1 = Math.max(1.0, nextW0 * 0.48);
+          growBranch(origin.x, origin.y, nextAng, nextLen, nextW0, nextW1, depth + 1, maxDepth, order + i * 0.21);
+        }
+      }
+
+      function addCluster(cx, cy, s, depth, order) {
+        const rad = (24 + rand() * 34) * s;
+        clusters.push({
+          x: cx, y: cy, r: rad * 1.55,
+          depth, order,
+          delay: 0.1 + rand() * 0.45,
+          tint: rand()
+        });
+
+        const count = 24 + Math.floor(rand() * 20);
+        for (let i = 0; i < count; i++) {
+          const a = rand() * Math.PI * 2;
+          const dist = Math.pow(rand(), 0.62) * rad;
+          const bx = cx + Math.cos(a) * dist;
+          const by = cy + Math.sin(a) * dist * 0.76;
+
+          const rCol = rand();
+          let cBase = "#f7b5d0", cTip = "#fff7fb", cShadow = "#c85d8e";
+          if (rCol < 0.24) {
+            cBase = "#e67aa9"; cTip = "#ffd4e7"; cShadow = "#9f3b6a";
+          } else if (rCol < 0.64) {
+            cBase = "#f7b5d0"; cTip = "#fff4f9"; cShadow = "#ba5282";
+          } else if (rCol < 0.88) {
+            cBase = "#fde0ec"; cTip = "#ffffff"; cShadow = "#d98ab0";
+          } else {
+            cBase = "#fff5f9"; cTip = "#ffffff"; cShadow = "#e6a8c6";
+          }
+
+          blossoms.push({
+            x: bx, y: by,
+            size: (3.4 + rand() * 5.8) * s,
+            petals: rand() > 0.15 ? 5 : 4,
+            rot: rand() * Math.PI * 2,
+            tilt: 0.68 + rand() * 0.32,
+            cBase, cTip, cShadow,
+            hasStamens: rand() > 0.48,
+            z: rand(),
+            delay: 0.08 + rand() * 0.58 + (order % 1) * 0.12,
+            phase: rand() * Math.PI * 2
+          });
+        }
+
+        for (let b = 0; b < 5; b++) {
+          const a = rand() * Math.PI * 2;
+          const d = (0.7 + rand() * 0.55) * rad;
+          microBuds.push({
+            x: cx + Math.cos(a) * d,
+            y: cy + Math.sin(a) * d * 0.8,
+            r: (1.5 + rand() * 2.2) * s,
+            color: rand() > 0.5 ? "#f49ac2" : "#ffe1ee",
+            z: rand()
+          });
+        }
+      }
+
+      growBranch(baseX, baseY - 2 * scale, -Math.PI * 0.52, 146 * scale, 30 * scale, 16 * scale, 0, 4, 0);
+
+      // Ordenar flores de atrás hacia adelante para profundidad real
+      blossoms.sort((a, b) => a.z - b.z);
+
+      // Partículas bokeh flotantes muy sutiles (sin caer)
+      for (let i = 0; i < 38; i++) {
+        bokehDust.push({
+          x: rand() * vw,
+          y: rand() * vh * 0.88,
+          r: (1.2 + rand() * 3.4) * scale,
+          phase: rand() * Math.PI * 2,
+          speed: 0.4 + rand() * 0.9,
+          pink: rand() > 0.35
+        });
+      }
+    }
+
+    resize();
+    window.addEventListener("resize", resize);
+
+    function easeOutCubic(x) {
+      const c = Math.max(0, Math.min(1, x));
+      return 1 - Math.pow(1 - c, 3);
+    }
+
+    function drawTaperedSegment(x0, y0, x1, y1, w0, w1, color) {
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      ctx.beginPath();
+      ctx.moveTo(x0 + nx * w0 * 0.5, y0 + ny * w0 * 0.5);
+      ctx.lineTo(x1 + nx * w1 * 0.5, y1 + ny * w1 * 0.5);
+      ctx.lineTo(x1 - nx * w1 * 0.5, y1 - ny * w1 * 0.5);
+      ctx.lineTo(x0 - nx * w0 * 0.5, y0 - ny * w0 * 0.5);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+
+    function drawDetailedSakura(x, y, size, tilt, petals, rot, cBase, cTip, cShadow, hasStamens, alpha) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.scale(1, tilt);
+      ctx.globalAlpha = alpha;
+
+      // Sombra de contacto bajo la flor
+      ctx.fillStyle = cShadow;
+      ctx.globalAlpha = alpha * 0.32;
+      ctx.beginPath();
+      ctx.arc(0, size * 0.16, size * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = alpha;
+
+      for (let i = 0; i < petals; i++) {
+        ctx.save();
+        ctx.rotate((i / petals) * Math.PI * 2);
+
+        const g = ctx.createLinearGradient(0, 0, size * 1.05, 0);
+        g.addColorStop(0, cShadow);
+        g.addColorStop(0.38, cBase);
+        g.addColorStop(1, cTip);
+
+        // Pétalo con muesca central característica de sakura
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(size * 0.52, -size * 0.55, size * 1.05, -size * 0.32, size * 0.94, -size * 0.06);
+        ctx.lineTo(size * 0.78, 0);
+        ctx.lineTo(size * 0.94, size * 0.06);
+        ctx.bezierCurveTo(size * 1.05, size * 0.32, size * 0.52, size * 0.55, 0, 0);
+        ctx.closePath();
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Centro y estambres finos en flores principales
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(0.8, size * 0.18), 0, Math.PI * 2);
+      ctx.fillStyle = "#9e2a5c";
+      ctx.fill();
+
+      if (hasStamens && size > 4.6) {
+        ctx.strokeStyle = "rgba(255, 232, 242, 0.72)";
+        ctx.lineWidth = 0.65;
+        for (let s = 0; s < 5; s++) {
+          const a = (s / 5) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(a) * size * 0.42, Math.sin(a) * size * 0.42);
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    function render(now) {
+      const t = (now - bloomStart) / 1000;
+      const growth = easeOutCubic(t / 1.85);
+      const canopy = Math.max(0, Math.min(1, (t - 0.5) / 2.2));
+      const breeze = Math.sin(t * 1.05);
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Fondo atmosférico con viñeta y neblina baja
+      const cx = vw * 0.5;
+      const cy = vh * 0.45;
+      const bg = ctx.createRadialGradient(cx, vh * 0.42, 16, cx, vh * 0.5, Math.max(vw, vh) * 0.8);
+      bg.addColorStop(0, "#1d1722");
+      bg.addColorStop(0.52, "#120f16");
+      bg.addColorStop(1, "#08070b");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, vw, vh);
+
+      if (grainPattern) {
+        ctx.fillStyle = grainPattern;
+        ctx.fillRect(0, 0, vw, vh);
+      }
+
+      // Halo trasero envolvente
+      const auraR = Math.min(vw, vh) * 0.44;
+      const aura = ctx.createRadialGradient(cx, cy, 12, cx, cy, auraR);
+      aura.addColorStop(0, `rgba(250, 174, 208, ${0.17 * canopy})`);
+      aura.addColorStop(0.58, `rgba(198, 92, 144, ${0.07 * canopy})`);
+      aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(cx, cy, auraR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Niebla sutil en la base
+      const baseY = vh * 0.81;
+      const fog = ctx.createRadialGradient(cx, baseY + 12, 8, cx, baseY + 14, Math.min(vw, vh) * 0.34);
+      fog.addColorStop(0, "rgba(180, 152, 178, 0.14)");
+      fog.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = fog;
+      ctx.beginPath();
+      ctx.ellipse(cx, baseY + 14, Math.min(vw, vh) * 0.34, 48, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Montículo y piedras con luz superior
+      for (const st of stones) {
+        ctx.save();
+        ctx.translate(st.x, st.y);
+        ctx.rotate(st.rot);
+        const sg = ctx.createLinearGradient(0, -st.ry, 0, st.ry);
+        if (st.moss) {
+          sg.addColorStop(0, "#4c5c52");
+          sg.addColorStop(1, "#272c33");
+        } else {
+          sg.addColorStop(0, st.tone > 0.5 ? "#726a80" : "#564f63");
+          sg.addColorStop(1, "#2b2634");
+        }
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, st.rx, st.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Raíces
+      for (const r of roots) {
+        const g = ctx.createLinearGradient(r.x0, r.y0, r.x1, r.y1);
+        g.addColorStop(0, "#432c37");
+        g.addColorStop(1, "#291c24");
+        ctx.strokeStyle = g;
+        ctx.lineCap = "round";
+        ctx.lineWidth = r.w0 * 0.72 * growth;
+        ctx.beginPath();
+        ctx.moveTo(r.x0, r.y0);
+        ctx.quadraticCurveTo(r.cx, r.cy, r.x1, r.y1);
+        ctx.stroke();
+      }
+
+      // Tronco y ramas segmentadas con iluminación lateral
+      for (const b of branches) {
+        const localG = Math.max(0, Math.min(1, (growth - b.depth * 0.12) / 0.38));
+        if (localG <= 0) continue;
+        const sway = breeze * b.sway * (b.tMid || 0.5);
+        const x0 = b.x0 + sway * 0.6;
+        const x1 = b.x1 + sway;
+        const cxSeg = (x0 + x1) * 0.5;
+        const cySeg = (b.y0 + b.y1) * 0.5;
+        const segGrad = ctx.createLinearGradient(cxSeg - b.wa * 0.6, cySeg, cxSeg + b.wa * 0.6, cySeg);
+        segGrad.addColorStop(0, "#2b1b24");
+        segGrad.addColorStop(0.42, "#593b49");
+        segGrad.addColorStop(0.82, "#7e5869");
+        segGrad.addColorStop(1, "#442c37");
+        drawTaperedSegment(x0, b.y0, x1, b.y1, b.wa * localG, b.wb * localG, segGrad);
+      }
+
+      // Musgo en tronco
+      for (const m of mossPatches) {
+        const sway = breeze * 1.4;
+        ctx.fillStyle = `rgba(88, 114, 96, ${m.alpha * growth})`;
+        ctx.beginPath();
+        ctx.ellipse(m.x + sway, m.y, m.rx, m.ry, 0.12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Surcos de corteza
+      for (const l of barkFurrows) {
+        const sway = breeze * (2.5 + l.depth * 1.4);
+        ctx.strokeStyle = l.dark
+          ? `rgba(18, 10, 15, ${l.alpha * growth})`
+          : `rgba(195, 154, 174, ${l.alpha * 0.45 * growth})`;
+        ctx.lineWidth = l.w;
+        ctx.beginPath();
+        ctx.moveTo(l.x0, l.y0);
+        ctx.quadraticCurveTo(l.cx + sway * 0.5, l.cy, l.x1 + sway, l.y1);
+        ctx.stroke();
+      }
+
+      // Sombras volumétricas de la copa
+      for (const cl of clusters) {
+        const p = easeOutCubic((canopy - cl.delay * 0.45) / 0.55);
+        if (p <= 0) continue;
+        const sway = breeze * (4 + cl.depth * 1.8);
+        const g = ctx.createRadialGradient(cl.x + sway, cl.y, 2, cl.x + sway, cl.y, cl.r * p);
+        if (cl.tint < 0.35) {
+          g.addColorStop(0, `rgba(196, 84, 134, ${0.26 * p})`);
+          g.addColorStop(1, "rgba(196, 84, 134, 0)");
+        } else {
+          g.addColorStop(0, `rgba(255, 198, 224, ${0.18 * p})`);
+          g.addColorStop(1, "rgba(255, 198, 224, 0)");
+        }
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cl.x + sway, cl.y, cl.r * p, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Brotes pequeños
+      for (const mb of microBuds) {
+        const sway = breeze * 6.5;
+        ctx.fillStyle = mb.color;
+        ctx.globalAlpha = 0.72 * canopy;
+        ctx.beginPath();
+        ctx.arc(mb.x + sway, mb.y, mb.r * canopy, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // Flores sakura en capas (sin caer)
+      for (const fl of blossoms) {
+        const p = easeOutCubic((canopy - fl.delay * 0.48) / 0.52);
+        if (p <= 0) continue;
+        const sway = breeze * (4.5 + fl.z * 6.5);
+        const fx = fl.x + sway;
+        const fy = fl.y + Math.sin(t * 1.4 + fl.phase) * 1.4;
+        const rot = fl.rot + breeze * 0.06;
+        const alpha = (0.55 + fl.z * 0.43) * p;
+        drawDetailedSakura(
+          fx, fy, fl.size * p, fl.tilt, fl.petals, rot,
+          fl.cBase, fl.cTip, fl.cShadow, fl.hasStamens, alpha
+        );
+      }
+
+      // Bokeh flotante muy suave
+      ctx.globalCompositeOperation = "lighter";
+      for (const d of bokehDust) {
+        const pulse = 0.4 + 0.6 * Math.sin(t * d.speed + d.phase);
+        const dx = d.x + Math.sin(t * 0.5 + d.phase) * 10;
+        const dy = d.y + Math.cos(t * 0.4 + d.phase) * 8;
+        const g = ctx.createRadialGradient(dx, dy, 0, dx, dy, d.r * 2.6);
+        if (d.pink) {
+          g.addColorStop(0, `rgba(255, 206, 228, ${0.14 * pulse * canopy})`);
+          g.addColorStop(1, "rgba(0, 0, 0, 0)");
+        } else {
+          g.addColorStop(0, `rgba(255, 244, 250, ${0.10 * pulse * canopy})`);
+          g.addColorStop(1, "rgba(0, 0, 0, 0)");
+        }
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(dx, dy, d.r * 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+      requestAnimationFrame(render);
+    }
+
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
